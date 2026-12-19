@@ -44,14 +44,15 @@ def parse_plan_text(raw):
     return data, flat
 
 
-def example_prompt(registry=None, world=4):
+def example_prompt(registry=None, world=4, origin=None):
     registry = registry or {}
+    origin = origin if origin is not None else [0, 0, 0]
     values = {key: registry.get(key) or f"PASTE_{key.upper()}_UUID" for key in ("part", "wedge", "corner", "ball", "cylinder")}
-    template = '''Create a BRM5 RGE instruction JSON in this exact format. Output JSON only, without markdown fences or commentary. Never invent UUIDs; use only the primitive_registry below. Keep positions local to origin and sizes in studs. Preserve the selected world and coordinate convention. Include primitive, size, offset, and orientation on every component; include color_rgb/material where needed.\n\n{
+    template = '''Create a BRM5 RGE instruction JSON in this exact format. Output JSON only, without markdown fences or commentary. Never invent UUIDs; use only the primitive_registry below. The origin is the absolute world X/Y/Z position where the first component starts; every component offset is local to that origin. Do not replace the origin with a building dimension or invent a different coordinate system. Keep sizes in studs and preserve the selected world and coordinate convention. Include primitive, size, offset, and orientation on every component; include color_rgb/material where needed.\n\n{
   "building_type": "example_building",
   "schema_version": 1,
   "world": __WORLD__,
-  "origin": [0, 0, 0],
+  "origin": __ORIGIN__,
   "dimensions": {"width": 36, "length": 54, "deck_surface_y": 0},
   "coordinate_system": {"offset_reference": "origin", "offset_units": "studs", "north": "-Z", "east": "+X"},
   "primitive_registry": __REGISTRY__,
@@ -60,4 +61,8 @@ def example_prompt(registry=None, world=4):
   ]
 }
 \nRules: names unique; offsets relative to origin; size is [X,Y,Z]; orientation is [X,Y,Z] degrees. Give every component a primitive type. Never assume ship heading.'''
-    return template.replace("__WORLD__", str(world)).replace("__REGISTRY__", json.dumps(values))
+    return (
+        template.replace("__WORLD__", str(world))
+        .replace("__ORIGIN__", json.dumps(origin))
+        .replace("__REGISTRY__", json.dumps(values))
+    )

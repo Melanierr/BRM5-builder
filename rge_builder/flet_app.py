@@ -72,6 +72,18 @@ class BuilderUI:
             dense=True,
             hint_text="e.g. 4",
         )
+        self.origin_fields = {
+            axis: ft.TextField(
+                label=f"Origin {axis.upper()}",
+                value="",
+                width=125,
+                height=54,
+                keyboard_type=ft.KeyboardType.NUMBER,
+                dense=True,
+                hint_text="world coordinate",
+            )
+            for axis in ("x", "y", "z")
+        }
         self.uuid_fields = {
             key: ft.TextField(
                 label=f"{key.title()} source UUID",
@@ -196,8 +208,65 @@ class BuilderUI:
 
     def _reset_settings(self, _e):
         self.world_field.value = ""
+        for field in self.origin_fields.values():
+            field.value = ""
         for field in self.uuid_fields.values():
             field.value = ""
+        self.page.update()
+
+    def _origin_values(self):
+        values = []
+        for axis in ("x", "y", "z"):
+            raw = self.origin_fields[axis].value.strip()
+            if not raw:
+                raise ValueError(f"Origin {axis.upper()} is required.")
+            try:
+                values.append(float(raw))
+            except ValueError as exc:
+                raise ValueError(f"Origin {axis.upper()} must be a number.") from exc
+        return values
+
+    def _set_origin_fields(self, origin):
+        if not isinstance(origin, (list, tuple)) or len(origin) != 3:
+            raise ValueError("JSON origin must contain three coordinates.")
+        for axis, value in zip(("x", "y", "z"), origin):
+            self.origin_fields[axis].value = str(value)
+
+    def _origin_is_zero(self, origin):
+        try:
+            return all(float(value) == 0 for value in origin)
+        except (TypeError, ValueError):
+            return False
+
+    def _confirm_zero_origin(self, on_confirm):
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Confirm starting point"),
+            content=ft.Text(
+                "This JSON uses [0, 0, 0] as the building origin. "
+                "Use that world position as the starting point?"
+            ),
+            actions=[
+                ft.TextButton(
+                    "Edit origin",
+                    on_click=lambda _e: self._close_origin_dialog(dialog),
+                ),
+                ft.TextButton(
+                    "Use [0, 0, 0]",
+                    on_click=lambda _e: self._accept_zero_origin(dialog, on_confirm),
+                ),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        self.page.show_dialog(dialog)
+
+    def _close_origin_dialog(self, dialog):
+        dialog.open = False
+        self.page.update()
+
+    def _accept_zero_origin(self, dialog, on_confirm):
+        dialog.open = False
+        on_confirm()
         self.page.update()
 
     def _queue_status(self, message):
@@ -420,7 +489,17 @@ class BuilderUI:
                     "",
                 ),
                 ft.Container(height=4),
-                self.world_field,
+                ft.Row(
+                    wrap=True,
+                    spacing=10,
+                    controls=[self.world_field, *self.origin_fields.values()],
+                ),
+                ft.Text(
+                    "Origin is the world X/Y/Z position where the first component starts. "
+                    "Component offsets are relative to it.",
+                    size=11,
+                    color=MUTED,
+                ),
                 ft.Text(
                     "PRIMITIVE UUID REGISTRY",
                     size=11,
@@ -606,6 +685,8 @@ class BuilderUI:
                     "Settings",
                     [
                         "Enter the target World ID as a number.",
+                        "Enter Origin X, Y, and Z as the absolute world position where the first building component starts. Component offsets are calculated from this point.",
+                        "When a loaded JSON has origin [0, 0, 0], the builder asks you to confirm it before continuing. Choose Edit origin if that is only a placeholder.",
                         "Paste the source UUID for each primitive type your plan uses. These identify the template objects the builder duplicates.",
                         "Only UUIDs used by the plan are needed. A missing or invalid required UUID prevents the plan from compiling.",
                         "Clear World ID & UUIDs empties those fields; it does not delete your files or alter a loaded JSON plan.",
@@ -673,16 +754,30 @@ class BuilderUI:
             )
             return
         try:
-            self.instruction_editor.value = Path(path).read_text(encoding="utf-8-sig")
+            raw = Path(path).read_text(encoding="utf-8-sig")
+            loaded_data = json.loads(raw)
+            if not isinstance(loaded_data, dict):
+                raise ValueError("The JSON root must be an object.")
+            loaded_origin = loaded_data.get("origin")
+            if not isinstance(loaded_origin, list) or len(loaded_origin) != 3:
+                raise ValueError('JSON "origin" must contain three coordinates.')
+            self._set_origin_fields(loaded_origin)
         except OSError as exc:
             self._toast(f"Could not read JSON file: {exc}")
             return
+        except (json.JSONDecodeError, ValueError, TypeError, KeyError) as exc:
+            self._toast(f"Could not read the JSON origin: {exc}")
+            return
+        self.instruction_editor.value = raw
         self.plan_path = path
         self.plan_name.value = path
         self.summary.value = "Instructions loaded. Click Compile instructions to build the RGE command queue."
         self.rail.selected_index = 1
         self._show_build_plan()
-        self.page.update()
+        if self._origin_is_zero(loaded_origin):
+            self._confirm_zero_origin(self.page.update)
+        else:
+            self.page.update()
 
     def _compile_editor(self, _e=None):
         self._compile_text(self.instruction_editor.value)
@@ -695,6 +790,8 @@ class BuilderUI:
                 raise ValueError("Choose a World ID in Settings before compiling.")
             if not world_raw.isdecimal() or int(world_raw) < 1:
                 raise ValueError("World ID must be a positive whole number.")
+            origin = self._origin_values()
+            plan["origin"] = origin
             registry = {
                 key: field.value.strip() for key, field in self.uuid_fields.items()
             }
@@ -714,7 +811,9 @@ class BuilderUI:
         self.preview_path = str(
             Path(tempfile.gettempdir()) / "brm5_builder_current_plan.json"
         )
-        Path(self.preview_path).write_text(raw, encoding="utf-8")
+        Path(self.preview_path).write_text(
+            json.dumps(plan, indent=2), encoding="utf-8"
+        )
         self.plan_name.value = (
             Path(self.plan_path).name
             if self.plan_path
@@ -767,6 +866,11 @@ class BuilderUI:
                 ft.SnackBar(ft.Text("Enter a World ID in Settings first."))
             )
             return
+        try:
+            origin = self._origin_values()
+        except ValueError as exc:
+            self._toast(str(exc))
+            return
 
         plan_registry = {}
         editor_json = self.instruction_editor.value.strip()
@@ -810,7 +914,7 @@ class BuilderUI:
             )
             return
 
-        prompt = example_prompt(registry, int(world))
+        prompt = example_prompt(registry, int(world), origin)
         await ft.Clipboard().set(prompt)
         self._toast("Example format copied. Paste it into your AI chat.")
 
@@ -844,6 +948,7 @@ class BuilderUI:
             "plan_path": self.plan_path,
             "instruction_json": self.instruction_editor.value,
             "world_id": self.world_field.value.strip(),
+            "origin": [field.value.strip() for field in self.origin_fields.values()],
             "primitive_registry": {
                 k: v.value.strip() for k, v in self.uuid_fields.items()
             },
@@ -867,6 +972,9 @@ class BuilderUI:
             if project.get("format") != "brm5-rge-project":
                 raise ValueError("This is not a BRM5 RGE project file.")
             self.world_field.value = str(project.get("world_id", ""))
+            saved_origin = project.get("origin")
+            if saved_origin is not None:
+                self._set_origin_fields(saved_origin)
             for key, field in self.uuid_fields.items():
                 field.value = project.get("primitive_registry", {}).get(key, "")
             self.project_path = str(path)
