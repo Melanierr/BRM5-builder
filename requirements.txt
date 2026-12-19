@@ -1,0 +1,2 @@
+flet[desktop]>=0.81
+winotify>=1.1.0

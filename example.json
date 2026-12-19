@@ -1,0 +1,144 @@
+{
+  "building_type": "simple_house",
+  "schema_version": 1,
+  "world": 1,
+  "origin": [0, 0, 0],
+  "dimensions": {
+    "width": 20,
+    "length": 24,
+    "wall_height": 10,
+    "deck_surface_y": 0
+  },
+  "coordinate_system": {
+    "offset_reference": "origin",
+    "offset_units": "studs",
+    "north": "-Z",
+    "east": "+X"
+  },
+  "primitive_registry": {
+    "part": "d965adfc-5f60-4c00-81ff-e654c1eb46f6",
+    "wedge": "0b24af90-2a8b-47d2-a45f-5bb0088014ac",
+    "corner": "bc54f1a5-f898-44c2-a02a-c7be367ca597",
+    "ball": "60d14e47-63e8-481d-b2a2-5515c016c3cd",
+    "cylinder": "851cf6d5-55e0-4efd-91f0-5aad84fee5e7"
+  },
+  "components": [
+    {
+      "name": "HouseFloor",
+      "type": "floor",
+      "primitive": "part",
+      "size": [20, 0.5, 24],
+      "offset": [0, 0.25, 0],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_diamondsheet",
+      "color_rgb": [115, 120, 119]
+    },
+    {
+      "name": "NorthWall",
+      "type": "wall",
+      "side": "north",
+      "primitive": "part",
+      "size": [20, 10, 0.5],
+      "offset": [0, 5.5, -11.75],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_siding",
+      "color_rgb": [180, 185, 188]
+    },
+    {
+      "name": "WestWall",
+      "type": "wall",
+      "side": "west",
+      "primitive": "part",
+      "size": [0.5, 10, 23],
+      "offset": [-9.75, 5.5, 0],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_siding",
+      "color_rgb": [180, 185, 188]
+    },
+    {
+      "name": "EastWall",
+      "type": "wall",
+      "side": "east",
+      "primitive": "part",
+      "size": [0.5, 10, 23],
+      "offset": [9.75, 5.5, 0],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_siding",
+      "color_rgb": [180, 185, 188]
+    },
+    {
+      "name": "SouthWallLeft",
+      "type": "wall",
+      "side": "south",
+      "primitive": "part",
+      "size": [8, 10, 0.5],
+      "offset": [-6, 5.5, 11.75],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_siding",
+      "color_rgb": [180, 185, 188]
+    },
+    {
+      "name": "SouthWallRight",
+      "type": "wall",
+      "side": "south",
+      "primitive": "part",
+      "size": [8, 10, 0.5],
+      "offset": [6, 5.5, 11.75],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_siding",
+      "color_rgb": [180, 185, 188]
+    },
+    {
+      "name": "SouthDoorHeader",
+      "type": "wall",
+      "side": "south",
+      "primitive": "part",
+      "size": [4, 3, 0.5],
+      "offset": [0, 9, 11.75],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_siding",
+      "color_rgb": [180, 185, 188]
+    },
+    {
+      "name": "FrontDoor",
+      "type": "door",
+      "side": "south",
+      "primitive": "part",
+      "size": [3.8, 7, 0.18],
+      "offset": [0, 4, 11.9],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_painted",
+      "color_rgb": [65, 85, 105]
+    },
+    {
+      "name": "DoorHandle",
+      "type": "detail",
+      "primitive": "part",
+      "size": [0.25, 0.7, 0.2],
+      "offset": [1.45, 4, 12.02],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_worn2",
+      "color_rgb": [190, 175, 115]
+    },
+    {
+      "name": "Roof",
+      "type": "roof",
+      "primitive": "part",
+      "size": [21, 0.5, 25],
+      "offset": [0, 10.75, 0],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_painted",
+      "color_rgb": [65, 75, 82]
+    },
+    {
+      "name": "FrontEntranceStep",
+      "type": "step",
+      "primitive": "part",
+      "size": [5, 0.4, 2],
+      "offset": [0, 0.2, 13],
+      "orientation": [0, 0, 0],
+      "material": "BRM5/metal_diamondsheet",
+      "color_rgb": [115, 120, 119]
+    }
+  ]
+}

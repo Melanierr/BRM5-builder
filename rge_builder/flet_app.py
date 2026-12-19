@@ -1,0 +1,893 @@
+"""Flet front end for the BRM5 JSON-to-RGE plan compiler."""
+
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import flet as ft
+
+from .compiler import compile_commands
+from .automation import RGEAutomation
+from .plan import PlanError, example_prompt, load_plan, parse_plan_text
+
+BG = "#191919"
+SURFACE = "#202020"
+SURFACE_2 = "#292929"
+TEXT = "#F2F2F2"
+MUTED = "#A5A5A5"
+ACCENT = "#12C8A0"
+UUID_KEYS = ("part", "wedge", "corner", "ball", "cylinder")
+
+
+class BuilderUI:
+    def __init__(self, page: ft.Page):
+        self.page = page
+        self.page.title = "BRM5 RGE Builder"
+        self.page.window.icon = str(Path(__file__).resolve().parents[1] / "icon.ico")
+        self.page.window.width = 1240
+        self.page.window.height = 800
+        self.page.window.min_width = 900
+        self.page.window.min_height = 620
+        self.page.theme_mode = ft.ThemeMode.DARK
+        self.page.fonts = {"Geist Sans": "/fonts/GeistSans-Regular.woff2"}
+        self.page.bgcolor = BG
+        self.page.padding = 0
+        self.page.spacing = 0
+        self.plan = None
+        self.parts = []
+        self.commands = []
+        self.plan_path = None
+        self.preview_path = None
+        self.project_path = None
+        self.instruction_editor = ft.TextField(
+            value="",
+            multiline=True,
+            expand=True,
+            fit_parent_size=True,
+            text_style=ft.TextStyle(font_family="Consolas", size=13, color=TEXT),
+            color=TEXT,
+            cursor_color=ACCENT,
+            bgcolor="#000000",
+            fill_color="#000000",
+            filled=True,
+            border={
+                ft.ControlState.DEFAULT: ft.OutlineInputBorder(
+                    border_radius=0, side=ft.BorderSide(color="#000000", width=0)
+                ),
+                ft.ControlState.FOCUSED: ft.OutlineInputBorder(
+                    border_radius=0, side=ft.BorderSide(color=ACCENT, width=1)
+                ),
+            },
+            content_padding=12,
+        )
+        self.world_field = ft.TextField(
+            label="World ID",
+            value="",
+            width=150,
+            height=54,
+            keyboard_type=ft.KeyboardType.NUMBER,
+            dense=True,
+            hint_text="e.g. 4",
+        )
+        self.uuid_fields = {
+            key: ft.TextField(
+                label=f"{key.title()} source UUID",
+                width=380,
+                height=54,
+                dense=True,
+                hint_text="Paste template UUID",
+            )
+            for key in UUID_KEYS
+        }
+        self.status = ft.Text("Instructions not loaded", size=15, color=MUTED)
+        self.plan_name = ft.Text("No JSON instruction loaded", size=12, color=MUTED)
+        self.summary = ft.Text(
+            "Load a JSON plan to compile and preview its RGE commands.",
+            size=13,
+            color=TEXT,
+        )
+        self.command_editor = ft.TextField(
+            value="",
+            multiline=True,
+            expand=True,
+            fit_parent_size=True,
+            text_style=ft.TextStyle(font_family="Consolas", size=11, color=TEXT),
+            color=TEXT,
+            cursor_color=ACCENT,
+            bgcolor="#000000",
+            fill_color="#000000",
+            filled=True,
+            border={
+                ft.ControlState.DEFAULT: ft.OutlineInputBorder(
+                    border_radius=0,
+                    side=ft.BorderSide(color="#000000", width=0),
+                ),
+                ft.ControlState.FOCUSED: ft.OutlineInputBorder(
+                    border_radius=0,
+                    side=ft.BorderSide(color=ACCENT, width=1),
+                ),
+            },
+            content_padding=12,
+        )
+        self.preview_status = ft.Text(
+            "Preview opens in its own window.", size=11, color=MUTED
+        )
+        self.sender_progress = ft.Text(
+            "Arm a compiled command list, then switch to Roblox and press Run.",
+            size=12,
+            color=MUTED,
+        )
+        self.run_key = ft.TextField(label="Run", value="F6", width=140, dense=True)
+        self.pause_key = ft.TextField(label="Pause", value="F10", width=140, dense=True)
+        self.exit_key = ft.TextField(
+            label="Exit / clear", value="F7", width=140, dense=True
+        )
+        self.automation = RGEAutomation(self._queue_status)
+        self.content = ft.Container(expand=True, bgcolor=BG)
+        self.rail = ft.NavigationRail(
+            selected_index=0,
+            label_type=ft.NavigationRailLabelType.SELECTED,
+            min_width=66,
+            bgcolor=SURFACE,
+            indicator_color="#17443A",
+            selected_label_text_style=ft.TextStyle(size=10, color=TEXT),
+            unselected_label_text_style=ft.TextStyle(size=10, color=MUTED),
+            destinations=[
+                ft.NavigationRailDestination(
+                    icon=ft.Icons.HOME_OUTLINED,
+                    selected_icon=ft.Icons.HOME,
+                    label="Main",
+                ),
+                ft.NavigationRailDestination(
+                    icon=ft.Icons.EDIT_NOTE_OUTLINED,
+                    selected_icon=ft.Icons.EDIT_NOTE,
+                    label="Build Plan",
+                ),
+                ft.NavigationRailDestination(
+                    icon=ft.Icons.FOLDER_OPEN_OUTLINED,
+                    selected_icon=ft.Icons.FOLDER_OPEN,
+                    label="Save/Load",
+                ),
+                ft.NavigationRailDestination(
+                    icon=ft.Icons.SETTINGS_OUTLINED,
+                    selected_icon=ft.Icons.SETTINGS,
+                    label="Settings",
+                ),
+                ft.NavigationRailDestination(
+                    icon=ft.Icons.INFO_OUTLINE,
+                    selected_icon=ft.Icons.INFO,
+                    label="Help",
+                ),
+            ],
+            on_change=self._navigate,
+        )
+        self.page.add(
+            ft.Row(
+                expand=True,
+                spacing=0,
+                controls=[
+                    ft.Column(
+                        expand=True,
+                        spacing=0,
+                        controls=[
+                            self._header(),
+                            ft.Row(
+                                expand=True,
+                                spacing=0,
+                                controls=[
+                                    self.rail,
+                                    ft.VerticalDivider(width=1, color="#333333"),
+                                    self.content,
+                                ],
+                            ),
+                        ],
+                    ),
+                ],
+            )
+        )
+        self._show_main()
+
+    def _header(self):
+        # Keep the window chrome area compact; live build status is shown in Main.
+        return ft.Container(height=18, bgcolor=SURFACE)
+
+    def _reset_settings(self, _e):
+        self.world_field.value = ""
+        for field in self.uuid_fields.values():
+            field.value = ""
+        self.page.update()
+
+    def _queue_status(self, message):
+        try:
+            self.page.run_task(self._apply_queue_status, message)
+        except Exception:
+            pass
+
+    async def _apply_queue_status(self, message):
+        head, _, detail = message.partition(" · ")
+        self.status.value = head
+        self.sender_progress.value = detail or message
+        if head == "Paused":
+            self._notify(
+                "Command sending paused",
+                detail or "Queue is preserved. Focus Roblox and press the Run shortcut to resume.",
+            )
+        if head == "Instructions not loaded":
+            self.commands = []
+            self.command_editor.value = ""
+            self.plan = None
+            self.parts = []
+            self.plan_path = None
+            self.plan_name.value = "No JSON instruction loaded"
+        self.page.update()
+
+    def _set_hotkeys(self, _e=None):
+        try:
+            self.automation.set_hotkeys(
+                self.run_key.value, self.pause_key.value, self.exit_key.value
+            )
+            self.sender_progress.value = (
+                "Shortcut keys saved. Use distinct F1–F12, Pause, or Esc keys."
+            )
+            self.page.update()
+        except ValueError as exc:
+            self._toast(str(exc))
+
+    def _navigate(self, e):
+        index = e.control.selected_index
+        (
+            self._show_main,
+            self._show_build_plan,
+            self._show_project,
+            self._show_settings,
+            self._show_help,
+        )[index]()
+
+    def _title(self, title, subtitle):
+        return ft.Column(
+            spacing=3,
+            controls=[
+                ft.Text(title, size=21, weight=ft.FontWeight.BOLD, color=TEXT),
+                ft.Text(subtitle, size=12, color=MUTED),
+            ],
+        )
+
+    def _show_main(self):
+        buttons = ft.Row(
+            wrap=True,
+            spacing=9,
+            controls=[
+                ft.Button(
+                    "Execute",
+                    icon=ft.Icons.PLAY_ARROW,
+                    style=self._button_style(True),
+                    on_click=self._arm_run,
+                ),
+                ft.Button(
+                    "Pause",
+                    icon=ft.Icons.PAUSE,
+                    style=self._button_style(),
+                    on_click=self._pause_run,
+                ),
+                ft.Button(
+                    "Stop",
+                    icon=ft.Icons.STOP_CIRCLE_OUTLINED,
+                    style=self._button_style(),
+                    on_click=self._stop_run,
+                ),
+                ft.Button(
+                    "Restart",
+                    icon=ft.Icons.REPLAY,
+                    style=self._button_style(),
+                    on_click=self._restart_run,
+                ),
+            ],
+        )
+        self.content.content = ft.Container(
+            expand=True,
+            padding=20,
+            content=ft.Column(
+                expand=True,
+                spacing=14,
+                controls=[
+                    self._title(
+                        "Main",
+                        "Run the reviewed command list in the active RGE command bar.",
+                    ),
+                    buttons,
+                    ft.Text(
+                        "INSTRUCTION QUEUE",
+                        size=11,
+                        color=MUTED,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                    ft.Container(
+                        expand=True,
+                        bgcolor="#000000",
+                        border_radius=8,
+                        padding=0,
+                        content=self.command_editor,
+                    ),
+                ],
+            ),
+        )
+
+    def _show_build_plan(self):
+        actions = ft.Row(
+            wrap=True,
+            spacing=9,
+            controls=[
+                ft.Button(
+                    "Compile",
+                    icon=ft.Icons.BUILD_OUTLINED,
+                    style=self._button_style(True),
+                    on_click=self._compile_editor,
+                ),
+                ft.Button(
+                    "Load JSON file",
+                    icon=ft.Icons.UPLOAD_FILE,
+                    style=self._button_style(),
+                    on_click=self._load_json,
+                ),
+                
+                ft.Button(
+                    "Copy AI format",
+                    icon=ft.Icons.CONTENT_COPY,
+                    style=self._button_style(),
+                    on_click=self._copy_prompt,
+                ),
+                ft.Button(
+                    "Preview",
+                    icon=ft.Icons.OPEN_IN_NEW,
+                    style=self._button_style(),
+                    on_click=self._open_preview,
+                ),
+            ],
+        )
+        self.content.content = ft.Container(
+            expand=True,
+            padding=20,
+            content=ft.Column(
+                expand=True,
+                spacing=12,
+                controls=[
+                    self._title(
+                        "Build Instructions",
+                        "Load or write JSON instructions, then compile into a RGE command queue.",
+                    ),
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        vertical_alignment=ft.CrossAxisAlignment.START,
+                        wrap=True,
+                        spacing=16,
+                        controls=[
+                            actions,
+                            ft.Container(
+                                width=480,
+                                height=88,
+                                bgcolor=SURFACE,
+                                border_radius=8,
+                                padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+                                content=ft.Column(
+                                    spacing=4,
+                                    controls=[
+                                        self.plan_name,
+                                        self.summary,
+                                        self.preview_status,
+                                    ],
+                                ),
+                            ),
+                        ],
+                    ),
+                    ft.Text(
+                        "SCRIPT",
+                        size=11,
+                        color=MUTED,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                    ft.Container(
+                        expand=True,
+                        bgcolor="#000000",
+                        border_radius=8,
+                        padding=0,
+                        content=self.instruction_editor,
+                    ),
+                ],
+            ),
+        )
+
+    def _show_settings(self):
+        uuid_rows = [
+            ft.Row(
+                spacing=12,
+                controls=[
+                    ft.Container(
+                        width=90, content=ft.Text(key.title(), size=12, color=MUTED)
+                    ),
+                    field,
+                ],
+            )
+            for key, field in self.uuid_fields.items()
+        ]
+        form = ft.Column(
+            spacing=10,
+            controls=[
+                self._title(
+                    "Build settings",
+                    "",
+                ),
+                ft.Container(height=4),
+                self.world_field,
+                ft.Text(
+                    "PRIMITIVE UUID REGISTRY",
+                    size=11,
+                    color=MUTED,
+                    weight=ft.FontWeight.BOLD,
+                ),
+                *uuid_rows,
+                ft.Text(
+                    "Only UUIDs for primitives used by this plan are required. A missing or malformed UUID blocks compilation.",
+                    size=11,
+                    color=MUTED,
+                ),
+                ft.Button(
+                    "Clear World ID & UUIDs",
+                    icon=ft.Icons.RESTART_ALT,
+                    style=self._button_style(),
+                    on_click=self._reset_settings,
+                ),
+                ft.Text(
+                    "KEYBOARD SHORTCUTS",
+                    size=11,
+                    color=MUTED,
+                    weight=ft.FontWeight.BOLD,
+                ),
+                ft.Text(
+                    "Run starts or resumes the RGE command queue, Pause stops after the current command, and Exit aborts and clears it.",
+                    size=11,
+                    color=MUTED,
+                ),
+                ft.Column(
+                    spacing=8,
+                    controls=[self.run_key, self.pause_key, self.exit_key],
+                ),
+                ft.Button(
+                    "Apply shortcut keys",
+                    icon=ft.Icons.KEYBOARD,
+                    style=self._button_style(),
+                    on_click=self._set_hotkeys,
+                ),
+            ],
+        )
+        self.content.content = ft.Container(
+            expand=True,
+            padding=20,
+            content=ft.Column(scroll=ft.ScrollMode.AUTO, controls=[form]),
+        )
+
+    def _show_project(self):
+        self.content.content = ft.Container(
+            expand=True,
+            padding=20,
+            content=ft.Column(
+                spacing=14,
+                controls=[
+                    self._title(
+                        "Save / Load (WIP)",
+                        "Your saved projects are here.",
+                    ),
+                    ft.Row(
+                        wrap=True,
+                        controls=[
+                            ft.Button(
+                                "Save project",
+                                icon=ft.Icons.SAVE_OUTLINED,
+                                style=self._button_style(True),
+                                on_click=self._save_project,
+                            ),
+                            ft.Button(
+                                "Load project",
+                                icon=ft.Icons.FOLDER_OPEN,
+                                style=self._button_style(),
+                                on_click=self._load_project,
+                            ),
+                        ],
+                    ),
+                    ft.Container(height=1, bgcolor="#414141"),
+                    ft.Text(
+                        self.project_path or "No project file loaded",
+                        size=12,
+                        color=MUTED,
+                        selectable=True,
+                    ),
+                ],
+            ),
+        )
+
+    def _show_help(self):
+        def help_section(title, paragraphs):
+            expanded = {"value": False}
+            arrow = ft.Icon(ft.Icons.KEYBOARD_ARROW_DOWN, color=MUTED)
+            details = ft.Container(
+                visible=False,
+                padding=ft.Padding.symmetric(horizontal=16, vertical=10),
+                content=ft.Column(
+                    spacing=8,
+                    horizontal_alignment=ft.CrossAxisAlignment.START,
+                    controls=[
+                        ft.Text(
+                            line,
+                            size=15,
+                            color=TEXT,
+                            font_family="Geist Sans",
+                            weight=ft.FontWeight.NORMAL,
+                            text_align=ft.TextAlign.LEFT,
+                        )
+                        for line in paragraphs
+                    ],
+                ),
+            )
+
+            def toggle(_e):
+                expanded["value"] = not expanded["value"]
+                details.visible = expanded["value"]
+                arrow.name = (
+                    ft.Icons.KEYBOARD_ARROW_UP
+                    if expanded["value"]
+                    else ft.Icons.KEYBOARD_ARROW_DOWN
+                )
+                section.bgcolor = SURFACE_2 if expanded["value"] else SURFACE
+                header.bgcolor = SURFACE_2 if expanded["value"] else SURFACE
+                self.page.update()
+
+            header = ft.Container(
+                padding=ft.Padding.symmetric(horizontal=16, vertical=14),
+                bgcolor=SURFACE,
+                on_click=toggle,
+                ink=True,
+                content=ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text(
+                            title,
+                            size=15,
+                            color=TEXT,
+                            font_family="Geist Sans",
+                            weight=ft.FontWeight.NORMAL,
+                            text_align=ft.TextAlign.LEFT,
+                        ),
+                        arrow,
+                    ],
+                ),
+            )
+            section = ft.Container(
+                bgcolor=SURFACE,
+                border=ft.Border(
+                    top=ft.BorderSide(1, "#555555"),
+                    bottom=ft.BorderSide(1, "#555555"),
+                ),
+                content=ft.Column(spacing=0, controls=[header, details]),
+            )
+            return section
+
+        sections = ft.Column(
+            spacing=8,
+            horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
+            controls=[
+                help_section(
+                    "Build Plan tab",
+                    [
+                        "Load JSON or type/paste JSON instructions into the editor, then select Compile instructions.",
+                        "Compilation checks the instruction structure and preset UUIDs, then creates the editable RGE command queue on Main.",
+                        "Copy AI example format copies a starter template for an AI. Open separate preview shows the compiled plan layout.",
+                    ],
+                ),
+                help_section(
+                    "Running a build",
+                    [
+                        "On Main, choose Run to arm the edited command queue. Switch to Roblox, place the pointer over the RGE command bar, and press the Run shortcut (F6 by default).",
+                        "The sender copies one line, pastes it into the RGE command bar, presses Enter, and waits briefly before the next line.",
+                        "Pause (F10) stops at the next command boundary. Run resumes. Exit / clear (F7) aborts and clears the queue.",
+                        "Sending pauses if Roblox loses focus, moves, or the pointer leaves the command bar area. The loop waits between commands but does not read RGE success/error colors.",
+                    ],
+                ),
+                help_section(
+                    "Saving and loading projects",
+                    [
+                        "Open Save/Load in the left sidebar.",
+                        "Save project stores the selected JSON path, World ID, and primitive UUIDs in a small .rgeproj file.",
+                        "Load project restores the JSON text and build settings. The source JSON is embedded in the project file, so manual instructions are saved too.",
+                    ],
+                ),
+                help_section(
+                    "Settings",
+                    [
+                        "Enter the target World ID as a number.",
+                        "Paste the source UUID for each primitive type your plan uses. These identify the template objects the builder duplicates.",
+                        "Only UUIDs used by the plan are needed. A missing or invalid required UUID prevents the plan from compiling.",
+                        "Clear World ID & UUIDs empties those fields; it does not delete your files or alter a loaded JSON plan.",
+                    ],
+                ),
+                help_section(
+                    "Keyboard shortcuts",
+                    [
+                        "Set the Run, Pause, and Exit keys in Settings. Defaults are F6, F10, and F7.",
+                        "Arm the queue on Main, switch to Roblox, hover over the RGE command bar, and press Run. The sender validates Roblox focus and cursor position before each command.",
+                        "Pause waits until the current command finishes. Run resumes at the next unsent command. Exit aborts and clears the queue.",
+                        "The sender does not check RGE's green/error console result. Review the command queue and use a small build first.",
+                    ],
+                ),
+            ],
+        )
+        self.content.content = ft.Container(
+            expand=True,
+            padding=20,
+            content=ft.Column(
+                expand=True,
+                scroll=ft.ScrollMode.AUTO,
+                spacing=14,
+                controls=[
+                    self._title(
+                        "Help",
+                        "Quick guidance for the builder. Open a section to see its steps.",
+                    ),
+                    sections,
+                ],
+            ),
+        )
+
+    def _button_style(self, primary=False):
+        return ft.ButtonStyle(
+            bgcolor=ACCENT if primary else SURFACE_2,
+            color="#FFFFFF" if primary else TEXT,
+            shape=ft.RoundedRectangleBorder(radius=6),
+            padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+        )
+
+    def _notify(self, title, message):
+        try:
+            from winotify import Notification
+
+            Notification(app_id="BRM5 RGE Builder", title=title, msg=message).show()
+        except Exception:
+            self.page.show_dialog(ft.SnackBar(ft.Text(f"{title}: {message}")))
+
+    def _toast(self, message):
+        self.page.show_dialog(ft.SnackBar(ft.Text(message)))
+
+    async def _load_json(self, _e):
+        files = await ft.FilePicker().pick_files(
+            dialog_title="Load RGE JSON instructions",
+            allow_multiple=False,
+            allowed_extensions=["json"],
+        )
+        if not files:
+            return
+        path = files[0].path
+        if not path:
+            self._toast(
+                "The selected file path is unavailable in this desktop session."
+            )
+            return
+        try:
+            self.instruction_editor.value = Path(path).read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            self._toast(f"Could not read JSON file: {exc}")
+            return
+        self.plan_path = path
+        self.plan_name.value = path
+        self.summary.value = "Instructions loaded. Click Compile instructions to build the RGE command queue."
+        self.rail.selected_index = 1
+        self._show_build_plan()
+        self.page.update()
+
+    def _compile_editor(self, _e=None):
+        self._compile_text(self.instruction_editor.value)
+
+    def _compile_text(self, raw):
+        try:
+            plan, parts = parse_plan_text(raw)
+            world_raw = self.world_field.value.strip()
+            if not world_raw:
+                raise ValueError("Choose a World ID in Settings before compiling.")
+            if not world_raw.isdecimal() or int(world_raw) < 1:
+                raise ValueError("World ID must be a positive whole number.")
+            registry = {
+                key: field.value.strip() for key, field in self.uuid_fields.items()
+            }
+            commands = compile_commands(plan, parts, int(world_raw), registry)
+        except (PlanError, ValueError, TypeError, KeyError) as exc:
+            self.summary.value = f"Plan needs fixes: {exc}"
+            self.commands = []
+            self.command_editor.value = ""
+            self.status.value = "Failed to compile"
+            self.rail.selected_index = 1
+            self._show_build_plan()
+            self.page.update()
+            return
+        self.plan = plan
+        self.parts = parts
+        self.commands = commands
+        self.preview_path = str(
+            Path(tempfile.gettempdir()) / "brm5_builder_current_plan.json"
+        )
+        Path(self.preview_path).write_text(raw, encoding="utf-8")
+        self.plan_name.value = (
+            Path(self.plan_path).name
+            if self.plan_path
+            else "Manually entered instructions"
+        )
+        self.summary.value = f"{plan.get('building_type', 'Building')}  ·  World {world_raw}  ·  {len(parts)} components  ·  {len(commands)} commands\nOrigin {plan['origin']}  ·  local offsets in studs"
+        self.command_editor.value = "\n".join(commands)
+        self.command_editor.text_style = ft.TextStyle(
+            font_family="Consolas", size=11, color=TEXT
+        )
+        self.status.value = "Ready"
+        self.preview_status.value = "Preview ready · opens in its own window"
+        self.rail.selected_index = 0
+        self._show_main()
+        self.page.update()
+
+    def _arm_run(self, _e=None):
+        try:
+            self.automation.set_hotkeys(
+                self.run_key.value, self.pause_key.value, self.exit_key.value
+            )
+            self.automation.arm(self.command_editor.value.splitlines())
+            self.status.value = "Ready"
+            self.sender_progress.value = f"Armed {len([x for x in self.command_editor.value.splitlines() if x.strip()])} commands. Switch to Roblox, hover the RGE command bar, and press {self.run_key.value.upper()}."
+            self.page.update()
+            self._notify(
+                "Ready to start",
+                f"Switch to Roblox, point at the RGE command bar, then press {self.run_key.value.upper()} to begin sending commands.",
+            )
+        except ValueError as exc:
+            self._toast(str(exc))
+
+    def _pause_run(self, _e=None):
+        self.automation.pause()
+
+    def _stop_run(self, _e=None):
+        # Stop sending while preserving the unsent queue for Run/F6 to resume.
+        self.automation.pause()
+
+    def _restart_run(self, _e=None):
+        try:
+            self.automation.restart()
+        except ValueError as exc:
+            self._toast(str(exc))
+
+    async def _copy_prompt(self, _e):
+        world = self.world_field.value.strip()
+        if not world or not world.isdecimal():
+            self.page.show_dialog(
+                ft.SnackBar(ft.Text("Enter a World ID in Settings first."))
+            )
+            return
+
+        plan_registry = {}
+        editor_json = self.instruction_editor.value.strip()
+        if editor_json:
+            try:
+                editor_plan = json.loads(editor_json)
+                if isinstance(editor_plan, dict) and isinstance(
+                    editor_plan.get("primitive_registry"), dict
+                ):
+                    plan_registry = editor_plan["primitive_registry"]
+            except json.JSONDecodeError:
+                pass
+
+        def valid_uuid(value):
+            return isinstance(value, str) and bool(
+                re.fullmatch(
+                    r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}",
+                    value.strip(),
+                )
+            )
+
+        settings_registry = {
+            key: field.value.strip() for key, field in self.uuid_fields.items()
+        }
+        registry = {}
+        missing = []
+        for key in UUID_KEYS:
+            setting_uuid = settings_registry.get(key)
+            editor_uuid = plan_registry.get(key)
+            if valid_uuid(setting_uuid):
+                registry[key] = setting_uuid.strip()
+            elif valid_uuid(editor_uuid):
+                registry[key] = editor_uuid.strip()
+            else:
+                missing.append(key.title())
+
+        if missing:
+            names = ", ".join(missing)
+            self._toast(
+                f"Missing or invalid UUIDs: {names}. Add them in Settings or in the JSON editor's primitive_registry before copying the AI format."
+            )
+            return
+
+        prompt = example_prompt(registry, int(world))
+        await ft.Clipboard().set(prompt)
+        self._toast("Example format copied. Paste it into your AI chat.")
+
+    async def _open_preview(self, _e):
+        if not self.preview_path or not self.plan:
+            self._toast("Compile valid instructions first.")
+            return
+        app_root = Path(__file__).resolve().parents[1]
+        try:
+            subprocess.Popen(
+                [sys.executable, "-m", "rge_builder.preview_window", self.preview_path],
+                cwd=app_root,
+            )
+        except OSError as exc:
+            self._toast(f"Could not open the preview window: {exc}")
+
+    async def _save_project(self, _e):
+        if not self.instruction_editor.value.strip():
+            self._toast("Enter or load JSON instructions first.")
+            return
+        target = await ft.FilePicker().save_file(
+            dialog_title="Save RGE project",
+            file_name="BRM5_Project.rgeproj",
+            allowed_extensions=["rgeproj"],
+        )
+        if not target:
+            return
+        payload = {
+            "format": "brm5-rge-project",
+            "version": 1,
+            "plan_path": self.plan_path,
+            "instruction_json": self.instruction_editor.value,
+            "world_id": self.world_field.value.strip(),
+            "primitive_registry": {
+                k: v.value.strip() for k, v in self.uuid_fields.items()
+            },
+        }
+        Path(target).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        self.project_path = target
+        self._show_project()
+        self._toast("Project saved.")
+
+    async def _load_project(self, _e):
+        files = await ft.FilePicker().pick_files(
+            dialog_title="Load RGE project",
+            allow_multiple=False,
+            allowed_extensions=["rgeproj"],
+        )
+        if not files or not files[0].path:
+            return
+        path = Path(files[0].path)
+        try:
+            project = json.loads(path.read_text(encoding="utf-8"))
+            if project.get("format") != "brm5-rge-project":
+                raise ValueError("This is not a BRM5 RGE project file.")
+            self.world_field.value = str(project.get("world_id", ""))
+            for key, field in self.uuid_fields.items():
+                field.value = project.get("primitive_registry", {}).get(key, "")
+            self.project_path = str(path)
+            self.plan_path = project.get("plan_path")
+            if project.get("instruction_json"):
+                self.instruction_editor.value = project["instruction_json"]
+            elif self.plan_path:
+                self.instruction_editor.value = Path(self.plan_path).read_text(
+                    encoding="utf-8-sig"
+                )
+            else:
+                raise ValueError("Project has no saved instruction JSON.")
+            self._show_build_plan()
+            self._compile_text(self.instruction_editor.value)
+        except Exception as exc:
+            self._toast(f"Could not load project: {exc}")
+
+
+def main(page: ft.Page):
+    BuilderUI(page)
+
+
+if __name__ == "__main__":
+    ft.run(main, assets_dir="assets")
