@@ -27,8 +27,8 @@ class BuilderUI:
         self.page = page
         self.page.title = "BRM5 RGE Builder"
         self.page.window.icon = str(Path(__file__).resolve().parents[1] / "icon.ico")
-        self.page.window.width = 1240
-        self.page.window.height = 800
+        self.page.window.width = 1120
+        self.page.window.height = 650
         self.page.window.min_width = 900
         self.page.window.min_height = 620
         self.page.theme_mode = ft.ThemeMode.DARK
