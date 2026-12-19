@@ -1,7 +1,5 @@
 # BRM5 RGE Builder ( WIP )
 
-Flet desktop app for writing or loading JSON building instructions, compiling them into an editable RGE command queue, and sending that queue to the Roblox RGE command bar.
-
 ## Required dependencies
 
 Python 3.12+ and pip package for Python, run:
