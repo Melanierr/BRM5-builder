@@ -10,15 +10,15 @@ To run the program, open CMD in the program's folder and run:
 ```
 py -3 main.py
 ```
-
-## Build and send
-
-1. Open **Settings** and enter the World ID and source UUIDs and a starting position required by the plan.
-2. Open **Build Plan**. Load JSON or type/paste it into the editor, then choose **Compile**.
-3. Review/edit the commands on **Main**, then choose **Execute** to queue up the commands.
-4. Switch to Roblox, place the pointer over the RGE command bar, and press the configured Run key (F6 by default).
-
-Pause (F10) waits after the command in progress. Run resumes at the next unsent command. 
-Exit (F7) aborts and clears the queue. The sender checks Roblox focus, window position, and pointer position before sending
+## How to generate an Instruction
+1. Configure the preset for the plan
+2. Go to **Build Plan** and click on **Copy AI Format**
+3. Prompt your AI agent on what to build along with the text copied
+4. After generating, copy & paste it to the compile it in the **Build Plan** tab, the program will auto switch to the Main tab which has list of commands in queue
+5. Click on **Execute** to start
+```
+Make sure you switch to Roblox and hover your mouse above the RGE command bar before running the program
+```
+I will update the Help tab for further tutorial on how to do it 👀👀👀
 
 Projects save the instruction JSON, World ID, primitive UUIDs, and source path in an `.rgeproj` file.
