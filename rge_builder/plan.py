@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 
 
@@ -24,6 +25,13 @@ def parse_plan_text(raw):
     origin = data.get("origin")
     if not isinstance(origin, list) or len(origin) != 3:
         raise PlanError('"origin" must contain three coordinates.')
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+        for value in origin
+    ):
+        raise PlanError('"origin" coordinates must be finite numbers.')
     flat = []
     def add(item, parent=None):
         if not isinstance(item, dict):
