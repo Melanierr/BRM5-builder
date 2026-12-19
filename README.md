@@ -1,15 +1,20 @@
 # BRM5 RGE Builder ( WIP )
 
+## Current status
+
+The user has tested a simple building in Roblox and reports that the app is working as intended so far. The Enter submission update is included in this check. A packaged Windows executable has not been built or released.
+
 ## Required dependencies
 
 Python 3.12+ and pip package for Python, run:
 ```
 py -3 -m pip install -r requirements.txt
 ```
-To run the program, open CMD in the program's folder and run: 
+To run the program without a console window, double-click `run.bat` or run this from CMD:
 ```
-py -3 main.py
+pyw -3 main.py
 ```
+Use `py -3 main.py` only when you want to see startup errors in a console.
 ## How to generate an Instruction
 1. Configure the preset for the plan in **Settings**
 2. Go to **Build Plan** and click on **Copy AI Format**

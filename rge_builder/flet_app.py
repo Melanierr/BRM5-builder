@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+import winsound
 
 import flet as ft
 
@@ -80,7 +81,6 @@ class BuilderUI:
                 height=54,
                 keyboard_type=ft.KeyboardType.NUMBER,
                 dense=True,
-                hint_text="world coordinate",
             )
             for axis in ("x", "y", "z")
         }
@@ -279,6 +279,8 @@ class BuilderUI:
         head, _, detail = message.partition(" · ")
         self.status.value = head
         self.sender_progress.value = detail or message
+        if head == "Paused" or detail == "all commands sent":
+            self._ding()
         if head == "Paused":
             self._notify(
                 "Command sending paused",
@@ -292,6 +294,12 @@ class BuilderUI:
             self.plan_path = None
             self.plan_name.value = "No JSON instruction loaded"
         self.page.update()
+
+    def _ding(self):
+        try:
+            winsound.MessageBeep(winsound.MB_OK)
+        except Exception:
+            pass
 
     def _set_hotkeys(self, _e=None):
         try:
@@ -362,13 +370,10 @@ class BuilderUI:
                 expand=True,
                 spacing=14,
                 controls=[
-                    self._title(
-                        "Main",
-                        "Run the reviewed command list in the active RGE command bar.",
-                    ),
+                    self._title("Main", ""),
                     buttons,
                     ft.Text(
-                        "INSTRUCTION QUEUE",
+                        "COMMAND QUEUE",
                         size=11,
                         color=MUTED,
                         weight=ft.FontWeight.BOLD,
@@ -493,7 +498,18 @@ class BuilderUI:
                 ft.Row(
                     wrap=True,
                     spacing=10,
-                    controls=[self.world_field, *self.origin_fields.values()],
+                    controls=[self.world_field],
+                ),
+                ft.Text(
+                    "START POSITION",
+                    size=11,
+                    color=MUTED,
+                    weight=ft.FontWeight.BOLD,
+                ),
+                ft.Row(
+                    wrap=True,
+                    spacing=10,
+                    controls=list(self.origin_fields.values()),
                 ),
                 ft.Text(
                     "Origin is the world X/Y/Z position where the first component starts. "
@@ -509,7 +525,7 @@ class BuilderUI:
                 ),
                 *uuid_rows,
                 ft.Text(
-                    "Only UUIDs for primitives used by this plan are required. A missing or malformed UUID blocks compilation.",
+                    "UUIDs are optional for copying the AI format; empty entries are marked unavailable. A plan can compile only if every primitive it uses has a valid UUID.",
                     size=11,
                     color=MUTED,
                 ),
@@ -689,7 +705,7 @@ class BuilderUI:
                         "Enter Origin X, Y, and Z as the absolute world position where the first building component starts. Component offsets are calculated from this point.",
                         "When a loaded JSON has origin [0, 0, 0], the builder asks you to confirm it before continuing. Choose Edit origin if that is only a placeholder.",
                         "Paste the source UUID for each primitive type your plan uses. These identify the template objects the builder duplicates.",
-                        "Only UUIDs used by the plan are needed. A missing or invalid required UUID prevents the plan from compiling.",
+                        "When copying the AI format, empty UUID entries are marked unavailable so the AI avoids those primitives. Correct or clear malformed UUIDs. Compilation requires a valid UUID for every primitive used by the plan.",
                         "Clear World ID & UUIDs empties those fields; it does not delete your files or alter a loaded JSON plan.",
                     ],
                 ),
@@ -826,6 +842,7 @@ class BuilderUI:
             font_family="Consolas", size=11, color=TEXT
         )
         self.status.value = "Ready"
+        self._ding()
         self.preview_status.value = "Preview is WIP and currently unavailable."
         self.rail.selected_index = 0
         self._show_main()
@@ -897,7 +914,7 @@ class BuilderUI:
             key: field.value.strip() for key, field in self.uuid_fields.items()
         }
         registry = {}
-        missing = []
+        invalid = []
         for key in UUID_KEYS:
             setting_uuid = settings_registry.get(key)
             editor_uuid = plan_registry.get(key)
@@ -906,12 +923,16 @@ class BuilderUI:
             elif valid_uuid(editor_uuid):
                 registry[key] = editor_uuid.strip()
             else:
-                missing.append(key.title())
+                registry[key] = None
+                if (isinstance(setting_uuid, str) and setting_uuid.strip()) or (
+                    isinstance(editor_uuid, str) and editor_uuid.strip()
+                ):
+                    invalid.append(key.title())
 
-        if missing:
-            names = ", ".join(missing)
+        if invalid:
+            names = ", ".join(invalid)
             self._toast(
-                f"Missing or invalid UUIDs: {names}. Add them in Settings or in the JSON editor's primitive_registry before copying the AI format."
+                f"Invalid UUIDs: {names}. Correct or clear these fields before copying the AI format."
             )
             return
 

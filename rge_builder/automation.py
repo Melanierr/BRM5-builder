@@ -191,8 +191,8 @@ class RGEAutomation:
             raise RuntimeError("Pointer left the RGE command bar. Sending paused for safety.")
         return True
 
-    def _key(self, vk, up=False):
-        self.user32.keybd_event(vk, 0, 0x0002 if up else 0, 0)
+    def _key(self, vk, up=False, scan_code=0):
+        self.user32.keybd_event(vk, scan_code, 0x0002 if up else 0, 0)
 
     def _shortcut(self, vk):
         self._key(vk)
@@ -264,7 +264,14 @@ class RGEAutomation:
                 time.sleep(0.10)
                 if not self._guard(expected):
                     continue
-                self._shortcut(0x0D)  # Enter
+                # Match the working blueprint sender: Roblox's command bar needs
+                # Return's scan code and a sustained key-down to submit pasted text.
+                time.sleep(0.40)
+                self._key(0x0D, scan_code=0x1C)
+                try:
+                    time.sleep(0.095)
+                finally:
+                    self._key(0x0D, up=True, scan_code=0x1C)
                 self._next_index = index + 1
                 self._emit(f"Ready · {self._next_index}/{len(self._commands)} sent")
                 # Allow RGE to apply each command before the next paste.

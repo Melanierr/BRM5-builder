@@ -55,8 +55,8 @@ def parse_plan_text(raw):
 def example_prompt(registry=None, world=4, origin=None):
     registry = registry or {}
     origin = origin if origin is not None else [0, 0, 0]
-    values = {key: registry.get(key) or f"PASTE_{key.upper()}_UUID" for key in ("part", "wedge", "corner", "ball", "cylinder")}
-    template = '''Create a BRM5 RGE instruction JSON in this exact format. Output JSON only, without markdown fences or commentary. Never invent UUIDs; use only the primitive_registry below. The origin is the absolute world X/Y/Z position where the first component starts; every component offset is local to that origin. Do not replace the origin with a building dimension or invent a different coordinate system. Keep sizes in studs and preserve the selected world and coordinate convention. Include primitive, size, offset, and orientation on every component; include color_rgb/material where needed.\n\n{
+    values = {key: registry.get(key) or None for key in ("part", "wedge", "corner", "ball", "cylinder")}
+    template = '''Create a BRM5 RGE instruction JSON in this exact format. Output JSON only, without markdown fences or commentary. Never invent UUIDs. In primitive_registry, a UUID means that primitive is available; null means it is unavailable and must not be used. Use only primitives with UUIDs in the registry, and set each component's primitive accordingly. The origin is the absolute world X/Y/Z position where the first component starts; every component offset is local to that origin. Do not replace the origin with a building dimension or invent a different coordinate system. Keep sizes in studs and preserve the selected world and coordinate convention. Include primitive, size, offset, and orientation on every component; include color_rgb/material where needed.\n\n{
   "building_type": "example_building",
   "schema_version": 1,
   "world": __WORLD__,
