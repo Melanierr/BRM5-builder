@@ -4,12 +4,11 @@ Flet desktop app for writing or loading JSON building instructions, compiling th
 
 ## Required dependencies
 
-Python 3.12+
-Pip package for Python, run :
+Python 3.12+ and pip package for Python, run:
 ```
 py -3 -m pip install -r requirements.txt
 ```
-To run the program, open CMD in the program's folder and do : 
+To run the program, open CMD in the program's folder and run: 
 ```
 py -3 main.py
 ```
