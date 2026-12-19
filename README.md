@@ -14,11 +14,11 @@ py -3 main.py
 1. Configure the preset for the plan
 2. Go to **Build Plan** and click on **Copy AI Format**
 3. Prompt your AI agent on what to build along with the text copied
-4. After generating, copy & paste it to the compile it in the **Build Plan** tab, the program will auto switch to the Main tab which has list of commands in queue
+4. After generating, compile the script in the **Build Plan** tab, the program will auto switch to the Main tab which has list of commands in queue
 5. Click on **Execute** to start
 ```
 Make sure you switch to Roblox and hover your mouse above the RGE command bar before running the program
 ```
 I will update the Help tab for further tutorial on how to do it 👀👀👀
 
-Projects save the instruction JSON, World ID, primitive UUIDs, and source path in an `.rgeproj` file.
+Projects save the instruction JSON, World ID, primitive UUIDs, and source path in an `.rgeproj` file
