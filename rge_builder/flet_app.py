@@ -97,7 +97,7 @@ class BuilderUI:
         self.status = ft.Text("Instructions not loaded", size=15, color=MUTED)
         self.plan_name = ft.Text("No JSON instruction loaded", size=12, color=MUTED)
         self.summary = ft.Text(
-            "Load a JSON plan to compile and preview its RGE commands.",
+            "Load a JSON plan to compile and review its RGE commands. Preview is WIP.",
             size=13,
             color=TEXT,
         )
@@ -409,10 +409,11 @@ class BuilderUI:
                     on_click=self._copy_prompt,
                 ),
                 ft.Button(
-                    "Preview",
+                    "Preview (WIP)",
                     icon=ft.Icons.OPEN_IN_NEW,
                     style=self._button_style(),
                     on_click=self._open_preview,
+                    disabled=True,
                 ),
             ],
         )
@@ -661,7 +662,7 @@ class BuilderUI:
                     [
                         "Load JSON or type/paste JSON instructions into the editor, then select Compile instructions.",
                         "Compilation checks the instruction structure and preset UUIDs, then creates the editable RGE command queue on Main.",
-                        "Copy AI example format copies a starter template for an AI. Open separate preview shows the compiled plan layout.",
+                        "Copy AI example format copies a starter template for an AI. Preview is marked WIP while its separate-window behavior is being reworked.",
                     ],
                 ),
                 help_section(
@@ -825,7 +826,7 @@ class BuilderUI:
             font_family="Consolas", size=11, color=TEXT
         )
         self.status.value = "Ready"
-        self.preview_status.value = "Preview ready · opens in its own window"
+        self.preview_status.value = "Preview is WIP and currently unavailable."
         self.rail.selected_index = 0
         self._show_main()
         self.page.update()
