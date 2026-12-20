@@ -218,42 +218,7 @@ class BuilderUI:
                 ],
             )
         )
-        self.page.window.prevent_close = True
-        self.page.window.on_event = self._window_event
         self._show_main()
-
-    def _window_event(self, event):
-        if getattr(event, "data", "") == "close":
-            self._confirm_close()
-
-    def _confirm_close(self):
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Close app?", size=22, weight=ft.FontWeight.BOLD, color=TEXT),
-            bgcolor=SURFACE,
-            shape=ft.RoundedRectangleBorder(radius=0),
-            actions=[
-                ft.TextButton(
-                    "Cancel", style=ft.ButtonStyle(color=TEXT, shape=ft.RoundedRectangleBorder(radius=0)),
-                    on_click=lambda _e: self._close_confirm_dialog(dialog),
-                ),
-                ft.TextButton(
-                    "Close app", style=ft.ButtonStyle(color=ACCENT, shape=ft.RoundedRectangleBorder(radius=0)),
-                    on_click=lambda _e: self._close_app(dialog),
-                ),
-            ],
-            actions_alignment=ft.MainAxisAlignment.END,
-        )
-        self.page.show_dialog(dialog)
-
-    def _close_confirm_dialog(self, dialog):
-        dialog.open = False
-        self.page.update()
-
-    def _close_app(self, dialog):
-        dialog.open = False
-        self._save_settings()
-        self.page.window.destroy()
 
     def _header(self):
         # Keep the window chrome area compact; live build status is shown in Main.
