@@ -149,14 +149,9 @@ class BuilderUI:
             label="Exit / clear", value="F7", width=140, dense=True
         )
         self.automation = RGEAutomation(self._queue_status)
-        self.content = ft.AnimatedSwitcher(
-            content=ft.Container(expand=True, bgcolor=BG),
-            duration=220,
-            switch_in_curve=ft.AnimationCurve.EASE_OUT_CUBIC,
-            switch_out_curve=ft.AnimationCurve.EASE_IN_CUBIC,
-            transition=ft.AnimatedSwitcherTransition.FADE,
-            expand=True,
-        )
+        # NavigationRail handles its selected-indicator animation; keep page
+        # content changes immediate so the main panel does not fade as a whole.
+        self.content = ft.Container(expand=True, bgcolor=BG)
         self.rail = ft.NavigationRail(
             selected_index=0,
             label_type=ft.NavigationRailLabelType.SELECTED,
@@ -371,8 +366,6 @@ class BuilderUI:
             self._show_settings,
             self._show_help,
         )[index]()
-        self.content.content.key = f"sidebar-page-{index}"
-        self.page.update()
 
     def _title(self, title, subtitle):
         return ft.Column(
