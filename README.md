@@ -2,7 +2,7 @@
 
 ## Current status
 
-The user has tested a simple building in Roblox and reports that the app is working as intended so far. The Enter submission update is included in this check. A packaged Windows executable has not been built or released.
+WORKING 🟢
 
 ## Required dependencies
 
