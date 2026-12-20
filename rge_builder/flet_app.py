@@ -1,6 +1,8 @@
 """Flet front end for the BRM5 JSON-to-RGE plan compiler."""
 
 import json
+import math
+import os
 import re
 import subprocess
 import sys
@@ -72,18 +74,17 @@ class BuilderUI:
             keyboard_type=ft.KeyboardType.NUMBER,
             dense=True,
             hint_text="e.g. 4",
+            on_change=self._save_settings,
         )
-        self.origin_fields = {
-            axis: ft.TextField(
-                label=f"Origin {axis.upper()}",
-                value="",
-                width=125,
-                height=54,
-                keyboard_type=ft.KeyboardType.NUMBER,
-                dense=True,
-            )
-            for axis in ("x", "y", "z")
-        }
+        self.origin_field = ft.TextField(
+            label="Starting point (X, Y, Z)",
+            value="",
+            width=410,
+            height=54,
+            dense=True,
+            hint_text="e.g. 6016.164, 197.755, 3811.626",
+            on_change=self._save_settings,
+        )
         self.uuid_fields = {
             key: ft.TextField(
                 label=f"{key.title()} source UUID",
@@ -91,9 +92,13 @@ class BuilderUI:
                 height=54,
                 dense=True,
                 hint_text="Paste template UUID",
+                on_change=self._save_settings,
             )
             for key in UUID_KEYS
         }
+        app_data = Path(os.environ.get("APPDATA", Path.home() / ".config"))
+        self.settings_path = app_data / "BRM5 RGE Builder" / "settings.json"
+        self._load_settings()
         self.status = ft.Text("Instructions not loaded", size=15, color=MUTED)
         self.plan_name = ft.Text("No JSON instruction loaded", size=12, color=MUTED)
         self.summary = ft.Text(
@@ -208,29 +213,60 @@ class BuilderUI:
 
     def _reset_settings(self, _e):
         self.world_field.value = ""
-        for field in self.origin_fields.values():
-            field.value = ""
+        self.origin_field.value = ""
         for field in self.uuid_fields.values():
             field.value = ""
+        self._save_settings()
         self.page.update()
 
     def _origin_values(self):
+        parts = [part.strip() for part in self.origin_field.value.split(",")]
+        if len(parts) != 3 or any(not part for part in parts):
+            raise ValueError("Starting point must contain X, Y, and Z separated by commas.")
         values = []
-        for axis in ("x", "y", "z"):
-            raw = self.origin_fields[axis].value.strip()
-            if not raw:
-                raise ValueError(f"Origin {axis.upper()} is required.")
+        for axis, part in zip(("X", "Y", "Z"), parts):
             try:
-                values.append(float(raw))
+                value = float(part)
             except ValueError as exc:
-                raise ValueError(f"Origin {axis.upper()} must be a number.") from exc
+                raise ValueError(f"Starting point {axis} must be a number.") from exc
+            if not math.isfinite(value):
+                raise ValueError(f"Starting point {axis} must be a finite number.")
+            values.append(value)
         return values
 
     def _set_origin_fields(self, origin):
         if not isinstance(origin, (list, tuple)) or len(origin) != 3:
             raise ValueError("JSON origin must contain three coordinates.")
-        for axis, value in zip(("x", "y", "z"), origin):
-            self.origin_fields[axis].value = str(value)
+        self.origin_field.value = ", ".join(str(value) for value in origin)
+        self._save_settings()
+
+    def _save_settings(self, _e=None):
+        payload = {
+            "world_id": self.world_field.value.strip(),
+            "origin": self.origin_field.value.strip(),
+            "primitive_registry": {
+                key: field.value.strip() for key, field in self.uuid_fields.items()
+            },
+        }
+        try:
+            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
+            self.settings_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    def _load_settings(self):
+        try:
+            payload = json.loads(self.settings_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        if not isinstance(payload, dict):
+            return
+        self.world_field.value = str(payload.get("world_id", ""))
+        self.origin_field.value = str(payload.get("origin", ""))
+        registry = payload.get("primitive_registry", {})
+        if isinstance(registry, dict):
+            for key, field in self.uuid_fields.items():
+                field.value = str(registry.get(key, ""))
 
     def _origin_is_zero(self, origin):
         try:
@@ -506,11 +542,7 @@ class BuilderUI:
                     color=MUTED,
                     weight=ft.FontWeight.BOLD,
                 ),
-                ft.Row(
-                    wrap=True,
-                    spacing=10,
-                    controls=list(self.origin_fields.values()),
-                ),
+                self.origin_field,
                 ft.Text(
                     "Origin is the world X/Y/Z position where the first component starts. "
                     "Component offsets are relative to it.",
@@ -530,7 +562,7 @@ class BuilderUI:
                     color=MUTED,
                 ),
                 ft.Button(
-                    "Clear World ID & UUIDs",
+                    "Clear World ID, origin & UUIDs",
                     icon=ft.Icons.RESTART_ALT,
                     style=self._button_style(),
                     on_click=self._reset_settings,
@@ -702,11 +734,11 @@ class BuilderUI:
                     "Settings",
                     [
                         "Enter the target World ID as a number.",
-                        "Enter Origin X, Y, and Z as the absolute world position where the first building component starts. Component offsets are calculated from this point.",
+                        "Enter the starting point as X, Y, Z separated by commas. It is the absolute world position where the first component starts; offsets are calculated from it.",
                         "When a loaded JSON has origin [0, 0, 0], the builder asks you to confirm it before continuing. Choose Edit origin if that is only a placeholder.",
                         "Paste the source UUID for each primitive type your plan uses. These identify the template objects the builder duplicates.",
                         "When copying the AI format, empty UUID entries are marked unavailable so the AI avoids those primitives. Correct or clear malformed UUIDs. Compilation requires a valid UUID for every primitive used by the plan.",
-                        "Clear World ID & UUIDs empties those fields; it does not delete your files or alter a loaded JSON plan.",
+                        "World ID, starting point, and UUIDs are remembered on this device. Clear World ID, origin & UUIDs removes those remembered values; it does not delete project files or alter loaded JSON.",
                     ],
                 ),
                 help_section(
@@ -970,7 +1002,7 @@ class BuilderUI:
             "plan_path": self.plan_path,
             "instruction_json": self.instruction_editor.value,
             "world_id": self.world_field.value.strip(),
-            "origin": [field.value.strip() for field in self.origin_fields.values()],
+            "origin": self.origin_field.value.strip(),
             "primitive_registry": {
                 k: v.value.strip() for k, v in self.uuid_fields.items()
             },
@@ -996,9 +1028,13 @@ class BuilderUI:
             self.world_field.value = str(project.get("world_id", ""))
             saved_origin = project.get("origin")
             if saved_origin is not None:
-                self._set_origin_fields(saved_origin)
+                if isinstance(saved_origin, str):
+                    self.origin_field.value = saved_origin
+                else:
+                    self._set_origin_fields(saved_origin)
             for key, field in self.uuid_fields.items():
                 field.value = project.get("primitive_registry", {}).get(key, "")
+            self._save_settings()
             self.project_path = str(path)
             self.plan_path = project.get("plan_path")
             if project.get("instruction_json"):
