@@ -149,7 +149,14 @@ class BuilderUI:
             label="Exit / clear", value="F7", width=140, dense=True
         )
         self.automation = RGEAutomation(self._queue_status)
-        self.content = ft.Container(expand=True, bgcolor=BG)
+        self.content = ft.AnimatedSwitcher(
+            content=ft.Container(expand=True, bgcolor=BG),
+            duration=220,
+            switch_in_curve=ft.AnimationCurve.EASE_OUT_CUBIC,
+            switch_out_curve=ft.AnimationCurve.EASE_IN_CUBIC,
+            transition=ft.AnimatedSwitcherTransition.FADE,
+            expand=True,
+        )
         self.rail = ft.NavigationRail(
             selected_index=0,
             label_type=ft.NavigationRailLabelType.SELECTED,
@@ -399,6 +406,8 @@ class BuilderUI:
             self._show_settings,
             self._show_help,
         )[index]()
+        self.content.content.key = f"sidebar-page-{index}"
+        self.page.update()
 
     def _title(self, title, subtitle):
         return ft.Column(
@@ -644,32 +653,35 @@ class BuilderUI:
             content=ft.Column(
                 spacing=14,
                 controls=[
-                    self._title(
-                        "Build Sequence",
-                        "Group room and exterior queues under one shared project setup.",
-                    ),
+                    ft.Text("Queue Grouping", size=21, weight=ft.FontWeight.BOLD, color=TEXT),
                     self.group_name,
                     ft.Row(
                         wrap=True,
                         controls=[
-                            ft.Button("New queue", icon=ft.Icons.NOTE_ADD_OUTLINED, style=self._button_style(), on_click=self._new_queue),
-                            ft.Button("Add current queue", icon=ft.Icons.ADD, style=self._button_style(), on_click=self._add_queue),
                             ft.Button("Run group", icon=ft.Icons.PLAY_ARROW, style=self._button_style(True), on_click=self._run_group),
+                            ft.Button("Add current queue", icon=ft.Icons.ADD, style=self._button_style(), on_click=self._add_queue),
+                        ],
+                    ),
+                    self.queue_list,
+                    ft.Text("GROUP FILE", size=11, color=MUTED, weight=ft.FontWeight.BOLD),
+                    ft.Row(
+                        wrap=True,
+                        controls=[
+                            ft.Button("New group", icon=ft.Icons.NOTE_ADD_OUTLINED, style=self._button_style(), on_click=self._new_queue),
                             ft.Button(
-                                "Save project",
+                                "Save Group",
                                 icon=ft.Icons.SAVE_OUTLINED,
                                 style=self._button_style(True),
                                 on_click=self._save_project,
                             ),
                             ft.Button(
-                                "Load project",
+                                "Load Group",
                                 icon=ft.Icons.FOLDER_OPEN,
                                 style=self._button_style(),
                                 on_click=self._load_project,
                             ),
                         ],
                     ),
-                    self.queue_list,
                     ft.Container(height=1, bgcolor="#414141"),
                     ft.Text(
                         self.project_path or "No project file loaded",
@@ -751,7 +763,10 @@ class BuilderUI:
         self._toast(f"Added {name} to the build group.")
 
     def _new_queue(self, _e=None):
+        self.queues = []
         self.selected_queue = None
+        self.group_name.value = "Untitled build"
+        self.project_path = None
         self.instruction_editor.value = ""
         self.command_editor.value = ""
         self.plan = None
@@ -759,6 +774,7 @@ class BuilderUI:
         self.plan_path = None
         self.plan_name.value = "New queue"
         self.summary.value = "Load or enter this queue's JSON instructions, then compile."
+        self._render_queue_list()
         self.rail.selected_index = 1
         self._show_build_plan()
         self.page.update()
