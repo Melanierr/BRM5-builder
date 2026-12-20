@@ -45,6 +45,12 @@ class BuilderUI:
         self.plan_path = None
         self.preview_path = None
         self.project_path = None
+        self.queues = []
+        self.selected_queue = None
+        self.group_name = ft.TextField(
+            label="Build group name", value="Untitled build", width=360, dense=True
+        )
+        self.queue_list = ft.Column(spacing=6)
         self.instruction_editor = ft.TextField(
             value="",
             multiline=True,
@@ -205,7 +211,42 @@ class BuilderUI:
                 ],
             )
         )
+        self.page.window.prevent_close = True
+        self.page.window.on_event = self._window_event
         self._show_main()
+
+    def _window_event(self, event):
+        if getattr(event, "data", "") == "close":
+            self._confirm_close()
+
+    def _confirm_close(self):
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Close app?", size=22, weight=ft.FontWeight.BOLD, color=TEXT),
+            bgcolor=SURFACE,
+            shape=ft.RoundedRectangleBorder(radius=0),
+            actions=[
+                ft.TextButton(
+                    "Cancel", style=ft.ButtonStyle(color=TEXT, shape=ft.RoundedRectangleBorder(radius=0)),
+                    on_click=lambda _e: self._close_confirm_dialog(dialog),
+                ),
+                ft.TextButton(
+                    "Close app", style=ft.ButtonStyle(color=ACCENT, shape=ft.RoundedRectangleBorder(radius=0)),
+                    on_click=lambda _e: self._close_app(dialog),
+                ),
+            ],
+            actions_alignment=ft.MainAxisAlignment.END,
+        )
+        self.page.show_dialog(dialog)
+
+    def _close_confirm_dialog(self, dialog):
+        dialog.open = False
+        self.page.update()
+
+    def _close_app(self, dialog):
+        dialog.open = False
+        self._save_settings()
+        self.page.window.destroy()
 
     def _header(self):
         # Keep the window chrome area compact; live build status is shown in Main.
@@ -604,12 +645,16 @@ class BuilderUI:
                 spacing=14,
                 controls=[
                     self._title(
-                        "Save / Load (WIP)",
-                        "Your saved projects are here.",
+                        "Build Sequence",
+                        "Group room and exterior queues under one shared project setup.",
                     ),
+                    self.group_name,
                     ft.Row(
                         wrap=True,
                         controls=[
+                            ft.Button("New queue", icon=ft.Icons.NOTE_ADD_OUTLINED, style=self._button_style(), on_click=self._new_queue),
+                            ft.Button("Add current queue", icon=ft.Icons.ADD, style=self._button_style(), on_click=self._add_queue),
+                            ft.Button("Run group", icon=ft.Icons.PLAY_ARROW, style=self._button_style(True), on_click=self._run_group),
                             ft.Button(
                                 "Save project",
                                 icon=ft.Icons.SAVE_OUTLINED,
@@ -624,6 +669,7 @@ class BuilderUI:
                             ),
                         ],
                     ),
+                    self.queue_list,
                     ft.Container(height=1, bgcolor="#414141"),
                     ft.Text(
                         self.project_path or "No project file loaded",
@@ -634,6 +680,100 @@ class BuilderUI:
                 ],
             ),
         )
+        self._render_queue_list()
+
+    def _render_queue_list(self):
+        if not hasattr(self, "queue_list"):
+            return
+        self.queue_list.controls = []
+        for index, queue in enumerate(self.queues):
+            name_field = ft.TextField(value=queue.get("name", f"Queue {index + 1}"), width=230, dense=True)
+            name_field.on_change = lambda e, i=index: self._rename_queue(i, e.control.value)
+            self.queue_list.controls.append(
+                ft.Row(
+                    spacing=6,
+                    controls=[
+                        ft.Text(f"{index + 1}.", size=12, color=MUTED), name_field,
+                        ft.Text(f"{len(queue.get('commands', []))} commands", size=11, color=MUTED),
+                        ft.Button("Open", on_click=lambda _e, i=index: self._select_queue(i)),
+                        ft.Button("↑", on_click=lambda _e, i=index: self._move_queue(i, -1), disabled=index == 0),
+                        ft.Button("↓", on_click=lambda _e, i=index: self._move_queue(i, 1), disabled=index == len(self.queues) - 1),
+                        ft.Button("Remove", on_click=lambda _e, i=index: self._remove_queue(i)),
+                    ],
+                )
+            )
+
+    def _rename_queue(self, index, name):
+        if 0 <= index < len(self.queues) and name.strip():
+            self.queues[index]["name"] = name.strip()
+
+    def _move_queue(self, index, direction):
+        target = index + direction
+        if 0 <= target < len(self.queues):
+            self.queues[index], self.queues[target] = self.queues[target], self.queues[index]
+            self._render_queue_list()
+            self.page.update()
+
+    def _remove_queue(self, index):
+        if 0 <= index < len(self.queues):
+            self.queues.pop(index)
+            if self.selected_queue == index:
+                self.selected_queue = None
+                self.instruction_editor.value = ""
+                self.command_editor.value = ""
+            elif self.selected_queue is not None and self.selected_queue > index:
+                self.selected_queue -= 1
+            self._render_queue_list()
+            self.page.update()
+
+    def _select_queue(self, index):
+        if not 0 <= index < len(self.queues):
+            return
+        self.selected_queue = index
+        queue = self.queues[index]
+        self.instruction_editor.value = queue.get("instruction_json", "")
+        self.command_editor.value = "\n".join(queue.get("commands", []))
+        self.rail.selected_index = 1
+        self._show_build_plan()
+        self.page.update()
+
+    def _add_queue(self, _e=None):
+        if not self.instruction_editor.value.strip():
+            self._toast("Load or enter JSON and compile it before adding a queue.")
+            return
+        if not self.commands:
+            self._toast("Compile the current instructions before adding a queue.")
+            return
+        name = f"Queue {len(self.queues) + 1}"
+        self.queues.append({"name": name, "instruction_json": self.instruction_editor.value, "commands": list(self.commands)})
+        self.selected_queue = len(self.queues) - 1
+        self._render_queue_list()
+        self._toast(f"Added {name} to the build group.")
+
+    def _new_queue(self, _e=None):
+        self.selected_queue = None
+        self.instruction_editor.value = ""
+        self.command_editor.value = ""
+        self.plan = None
+        self.commands = []
+        self.plan_path = None
+        self.plan_name.value = "New queue"
+        self.summary.value = "Load or enter this queue's JSON instructions, then compile."
+        self.rail.selected_index = 1
+        self._show_build_plan()
+        self.page.update()
+
+    def _run_group(self, _e=None):
+        commands = [line for queue in self.queues for line in queue.get("commands", [])]
+        if not commands:
+            self._toast("Add compiled queues to the group first.")
+            return
+        try:
+            self.automation.set_hotkeys(self.run_key.value, self.pause_key.value, self.exit_key.value)
+            self.automation.arm(commands)
+            self._notify("Ready to start", f"Group '{self.group_name.value}' is armed with {len(commands)} commands. Switch to Roblox and press {self.run_key.value.upper()}.")
+        except ValueError as exc:
+            self._toast(str(exc))
 
     def _show_help(self):
         def help_section(title, paragraphs):
@@ -876,6 +1016,15 @@ class BuilderUI:
         self.status.value = "Ready"
         self._ding()
         self.preview_status.value = "Preview is WIP and currently unavailable."
+        if self.selected_queue is not None and self.selected_queue < len(self.queues):
+            self.queues[self.selected_queue]["instruction_json"] = raw
+            self.queues[self.selected_queue]["commands"] = list(commands)
+            self.queues[self.selected_queue]["name"] = self.queues[self.selected_queue].get("name") or plan.get("building_type", "Queue")
+        else:
+            queue_name = str(plan.get("building_type", f"Queue {len(self.queues) + 1}"))
+            self.queues.append({"name": queue_name, "instruction_json": raw, "commands": list(commands)})
+            self.selected_queue = len(self.queues) - 1
+            self.group_name.value = self.group_name.value.strip() or f"{queue_name} build"
         self.rail.selected_index = 0
         self._show_main()
         self.page.update()
@@ -885,7 +1034,11 @@ class BuilderUI:
             self.automation.set_hotkeys(
                 self.run_key.value, self.pause_key.value, self.exit_key.value
             )
-            self.automation.arm(self.command_editor.value.splitlines())
+            commands = (
+                [line for queue in self.queues for line in queue.get("commands", [])]
+                if self.queues else self.command_editor.value.splitlines()
+            )
+            self.automation.arm(commands)
             self.status.value = "Ready"
             self.sender_progress.value = f"Armed {len([x for x in self.command_editor.value.splitlines() if x.strip()])} commands. Switch to Roblox, hover the RGE command bar, and press {self.run_key.value.upper()}."
             self.page.update()
@@ -1006,6 +1159,8 @@ class BuilderUI:
             "primitive_registry": {
                 k: v.value.strip() for k, v in self.uuid_fields.items()
             },
+            "group_name": self.group_name.value.strip(),
+            "queues": self.queues,
         }
         Path(target).write_text(json.dumps(payload, indent=2), encoding="utf-8")
         self.project_path = target
@@ -1025,6 +1180,20 @@ class BuilderUI:
             project = json.loads(path.read_text(encoding="utf-8"))
             if project.get("format") != "brm5-rge-project":
                 raise ValueError("This is not a BRM5 RGE project file.")
+            self.group_name.value = project.get("group_name", "Untitled build")
+            loaded_queues = project.get("queues")
+            if isinstance(loaded_queues, list):
+                self.queues = [
+                    {"name": str(q.get("name", f"Queue {i + 1}")),
+                     "instruction_json": str(q.get("instruction_json", "")),
+                     "commands": list(q.get("commands", []))}
+                    for i, q in enumerate(loaded_queues) if isinstance(q, dict)
+                ]
+            else:
+                # Upgrade a legacy single-plan project into a one-queue group.
+                legacy_json = project.get("instruction_json", "")
+                self.queues = ([{"name": "Main build", "instruction_json": legacy_json, "commands": []}] if legacy_json else [])
+            self.selected_queue = 0 if self.queues else None
             self.world_field.value = str(project.get("world_id", ""))
             saved_origin = project.get("origin")
             if saved_origin is not None:
@@ -1045,6 +1214,7 @@ class BuilderUI:
                 )
             else:
                 raise ValueError("Project has no saved instruction JSON.")
+            self._render_queue_list()
             self._show_build_plan()
             self._compile_text(self.instruction_editor.value)
         except Exception as exc:
