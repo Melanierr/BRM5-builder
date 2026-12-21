@@ -721,10 +721,8 @@ class BuilderUI:
         self._toast(f"Added {name} to the build group.")
 
     def _new_queue(self, _e=None):
-        self.queues = []
+        # Start a fresh queue editor while keeping existing queues cached.
         self.selected_queue = None
-        self.group_name.value = "Untitled build"
-        self.project_path = None
         self.instruction_editor.value = ""
         self.command_editor.value = ""
         self.plan = None
