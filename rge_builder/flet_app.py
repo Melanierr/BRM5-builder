@@ -56,6 +56,7 @@ class BuilderUI:
             multiline=True,
             expand=True,
             fit_parent_size=True,
+            on_change=self._on_instruction_change,
             text_style=ft.TextStyle(font_family="Consolas", size=13, color=TEXT),
             color=TEXT,
             cursor_color=ACCENT,
@@ -117,6 +118,7 @@ class BuilderUI:
             multiline=True,
             expand=True,
             fit_parent_size=True,
+            on_change=self._on_command_change,
             text_style=ft.TextStyle(font_family="Consolas", size=11, color=TEXT),
             color=TEXT,
             cursor_color=ACCENT,
@@ -174,7 +176,7 @@ class BuilderUI:
                 ft.NavigationRailDestination(
                     icon=ft.Icons.FOLDER_OPEN_OUTLINED,
                     selected_icon=ft.Icons.FOLDER_OPEN,
-                    label="Save/Load",
+                    label="Group",
                 ),
                 ft.NavigationRailDestination(
                     icon=ft.Icons.SETTINGS_OUTLINED,
@@ -226,6 +228,17 @@ class BuilderUI:
             field.value = ""
         self._save_settings()
         self.page.update()
+
+    def _on_instruction_change(self, e):
+        # Register an input listener so Flet syncs pasted and typed text back
+        # to the Python-side TextField before Compile reads its value.
+        self.instruction_editor.value = e.control.value
+
+    def _on_command_change(self, e):
+        # Keep manual edits and pasted commands in the same snapshot used by Run.
+        self.commands = e.control.value.splitlines()
+        if self.selected_queue is not None and self.selected_queue < len(self.queues):
+            self.queues[self.selected_queue]["commands"] = list(self.commands)
 
     def _origin_values(self):
         parts = [part.strip() for part in self.origin_field.value.split(",")]
@@ -622,14 +635,19 @@ class BuilderUI:
                     ),
                     self.queue_list,
                     ft.Text("GROUP FILE", size=11, color=MUTED, weight=ft.FontWeight.BOLD),
+                    ft.Text(
+                        "New group clears the current queue list and starts an empty group.",
+                        size=12,
+                        color=MUTED,
+                    ),
                     ft.Row(
                         wrap=True,
                         controls=[
-                            ft.Button("New group", icon=ft.Icons.NOTE_ADD_OUTLINED, style=self._button_style(), on_click=self._new_queue),
+                            ft.Button("New group", icon=ft.Icons.NOTE_ADD_OUTLINED, style=self._button_style(True), on_click=self._new_queue),
                             ft.Button(
                                 "Save Group",
                                 icon=ft.Icons.SAVE_OUTLINED,
-                                style=self._button_style(True),
+                                style=self._button_style(),
                                 on_click=self._save_project,
                             ),
                             ft.Button(
@@ -702,7 +720,13 @@ class BuilderUI:
         self.selected_queue = index
         queue = self.queues[index]
         self.instruction_editor.value = queue.get("instruction_json", "")
-        self.command_editor.value = "\n".join(queue.get("commands", []))
+        self.commands = list(queue.get("commands", []))
+        self.command_editor.value = "\n".join(self.commands)
+        self.plan = None
+        self.parts = []
+        self.plan_path = None
+        self.plan_name.value = queue.get("name", f"Queue {index + 1}")
+        self.summary.value = f"Opened {self.plan_name.value} · {len(self.commands)} commands"
         self.rail.selected_index = 1
         self._show_build_plan()
         self.page.update()
@@ -719,10 +743,14 @@ class BuilderUI:
         self.selected_queue = len(self.queues) - 1
         self._render_queue_list()
         self._toast(f"Added {name} to the build group.")
+        self.page.update()
 
     def _new_queue(self, _e=None):
-        # Start a fresh queue editor while keeping existing queues cached.
+        # New group starts an empty grouping and a fresh queue editor.
+        self.queues = []
         self.selected_queue = None
+        self.group_name.value = "Untitled build"
+        self.project_path = None
         self.instruction_editor.value = ""
         self.command_editor.value = ""
         self.plan = None
@@ -930,6 +958,9 @@ class BuilderUI:
             self._toast(f"Could not read the JSON origin: {exc}")
             return
         self.instruction_editor.value = raw
+        # A newly loaded plan starts a new queue; compiling must not overwrite
+        # whichever queue happened to be open before loading this file.
+        self.selected_queue = None
         self.plan_path = path
         self.plan_name.value = path
         self.summary.value = "Instructions loaded. Click Compile instructions to build the RGE command queue."
@@ -997,6 +1028,7 @@ class BuilderUI:
             self.queues.append({"name": queue_name, "instruction_json": raw, "commands": list(commands)})
             self.selected_queue = len(self.queues) - 1
             self.group_name.value = self.group_name.value.strip() or f"{queue_name} build"
+        self._render_queue_list()
         self.rail.selected_index = 0
         self._show_main()
         self.page.update()
